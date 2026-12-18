@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# hyscom/pi (published as ghcr.io/mrleecha/pi-docker)
+# pi-docker (published as ghcr.io/mrleecha/pi-docker)
 #
 # Base: Node.js 26 on Debian 13 (trixie) slim.
 # Runtime: Pi, Herdr TUI, OpenSSH, supervisor, and Pi extensions.
@@ -24,7 +24,7 @@ ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8
 
-# Runtime tools for Pi's built-in tools, extensions and SSH/Herdr operation.
+# Runtime tools for Pi's built-in tools, extensions, SSH/Herdr and GitHub CLI.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        bash \
@@ -32,6 +32,7 @@ RUN apt-get update \
        curl \
        ffmpeg \
        gettext \
+       gh \
        git \
        jq \
        openssh-server \
@@ -112,8 +113,9 @@ COPY --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0644 supervisord.conf /etc/supervisord.conf
 
-# sshd + supervisord run as root; pi/Herdr run as node via SSH login or
-# docker exec -u node. The default command starts supervisor.
+# Everything runs as the unprivileged node user (UID/GID 1000); the image
+# contains no root process at runtime. The default command starts supervisor.
+USER node
 WORKDIR /workspace
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
