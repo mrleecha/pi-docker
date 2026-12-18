@@ -2,3 +2,7 @@
 .github
 .dockerignore
 README.md
+compose.yaml
+.env
+.env.*
+tailscale-serve

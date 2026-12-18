@@ -1,100 +1,160 @@
 # pi-docker
 
-在 Docker 中运行的 [Pi coding agent](https://pi.dev) 镜像，预装 Matrix/Element 桥接
-[pi-courier](https://github.com/Hi-Barry/pi-courier) 以及 pi-web-access、pi-hindsight、
-pi-open-tui、pi-rename 四个 Pi 扩展。
+在 Docker 中运行的 [Pi coding agent](https://pi.dev) 镜像，内置
+[Herdr TUI](https://herdr.dev/tui/)、OpenSSH 和常用工具；Tailscale 以 **userspace
+sidecar** 方式接入 tailnet，不需要 TUN 设备或 `NET_ADMIN`。
 
-Published to GHCR: ghcr.io/mrleecha/pi-docker
-
-## 镜像
-
-```bash
-docker pull ghcr.io/mrleecha/pi-docker:latest
-```
-
-- Registry：`ghcr.io/mrleecha/pi-docker`
-- 平台：`linux/amd64`、`linux/arm64`
-- Tags：
-  - `latest` / `main`：默认分支最新构建
-  - `sha-<short>`：对应某次提交的构建
+镜像由 **GitHub Actions** 构建并发布到 GitHub Container Registry（GHCR），同时支持
+`linux/amd64` 与 `linux/arm64`，不需要在本地（尤其 rpi4b）消耗算力构建。
 
 ## 镜像内容
 
 - Base：`node:26-trixie-slim`（Node.js 26 + Debian 13 trixie）
 - `@earendil-works/pi-coding-agent`（latest）
-- `pi-courier`（latest，含 Matrix E2EE 原生库）
+- **Herdr TUI**（latest，checksum 校验，含 Pi integration）
+- **OpenSSH server**（仅公钥登录，登录用户 `node`）
+- **supervisord**（作为容器 PID 1 管理 sshd；Herdr server 按需启动，不预先常驻）
 - Pi 扩展：`pi-web-access`、`pi-hindsight`、`pi-open-tui`、`pi-rename`
-- 非 root 用户 `node`（UID/GID 1000）运行，默认命令为 `pi`
+- 工具：`wget`、`ffmpeg`、`yt-dlp`、`gettext`、`git`、`jq`、`ripgrep`、`curl`、
+  `python3`、`procps`
+- 非 root 用户 `node`（UID/GID 1000）运行 Pi/Herdr；sshd/supervisord 以 root 运行
 
-## 准备持久化 home
+pi-courier 不包含在此镜像中；Matrix/Element 桥接请使用
+[pi-courier 官方 Docker 部署](https://github.com/Hi-Barry/pi-courier/tree/main/deploy/docker)。
 
-建议整个容器 home 使用宿主机上的专用目录（以 /srv/pi/home 为例）：
+## 架构
+
+```text
+Tailscale sidecar (userspace, network_mode: bridge)
+  ├─ 加入 Headscale tailnet
+  └─ tailscale serve --tcp=2222 → tcp://127.0.0.1:22
+          │  (pi 容器共享 sidecar 的 network namespace)
+          ▼
+pi 容器 (supervisord PID 1, /srv/pi/home → /home/node)
+  ├─ sshd          : root, 仅 node 用户公钥登录，监听 :22
+  ├─ Herdr TUI     : 首次 SSH/Herdr 连接时自动启动 background server
+  ├─ Pi            : 在 Herdr pane 中运行
+  └─ /srv/pi/home  : .pi / .config / .local / .ssh / 其他所有运行时状态
+```
+
+- Tailscale sidecar 和 pi 容器通过 `network_mode: service:tailscale` 共享网络命名空间；
+  实际网络是 Docker 默认 `bridge`
+- 不需要发布任何宿主机端口；远程通过 tailnet 的 `2222` 端口走 SSH
+- Tailscale 使用 userspace mode（`TS_USERSPACE=true`）：不需要 `/dev/net/tun`、
+  `NET_ADMIN`、`NET_RAW`
+- Herdr server 不预先启动：第一次有 `herdr` / `herdr --remote` 连接时自动启动；
+  容器常驻由 supervisord + sshd 保证
+
+## 准备宿主机目录
 
 ```bash
 sudo install -d -o 1000 -g 1000 -m 0750 /srv/pi/home
 ```
 
-这样 `.pi`、`.config`、`.local`、`.hindsight` 以及未来扩展产生的所有 `~/...`
-运行时文件都会持久化在 `/srv/pi/home`。**不要**挂载宿主机真实的 `$HOME`。
+`/srv/pi/home` 会被挂载到容器的 `/home/node`，所以 `.pi`、`.config`、`.local`、`.ssh`
+以及未来扩展产生的 `~/...` 状态都会持久化。**不要**挂载宿主机真实的 `$HOME`。
 
-## 运行
+## 首次启动
 
-### 交互式 pi
-
-```bash
-docker run --rm -it --name pi \
-  --env-file .env \
-  -v /srv/pi/home:/home/node \
-  -v "$PWD:/workspace" \
-  ghcr.io/mrleecha/pi-docker:latest
-```
-
-`--env-file .env` 可选，用于传入 provider API key 等环境变量；也可以首次进入
-容器后在 pi 里执行 `/login`，凭据会保存到 `/srv/pi/home`。
-
-### Matrix / Element 桥接（pi-courier）
-
-首次配置：
+1. 准备 `.env`：
 
 ```bash
-docker run --rm -it \
-  -v /srv/pi/home:/home/node \
-  ghcr.io/mrleecha/pi-docker:latest pi-courier setup
+cp .env.example .env
+# 编辑 .env：
+#   TS_LOGIN_SERVER=https://hs.huangyunsong.com
+#   TS_HOSTNAME=pi-herdr
+#   TS_AUTHKEY=<Headscale preauth key>
+#   SSH_AUTHORIZED_KEYS="ssh-ed25519 AAAA... you@host"
+#   PI_HOME=/srv/pi/home
 ```
 
-后台常驻运行：
+`SSH_AUTHORIZED_KEYS` 也可以不设，改为直接把公钥写入
+`/srv/pi/home/.ssh/authorized_keys`（目录需为 `node` 700，文件 600）。
+
+2. 启动：
 
 ```bash
-docker run -d --name pi-matrix --restart unless-stopped \
-  --env-file pi-courier.env \
-  -v /srv/pi/home:/home/node \
-  ghcr.io/mrleecha/pi-docker:latest pi-courier run
+docker compose up -d
 ```
 
-pi-courier 的配置和状态保存在 `/srv/pi/home` 下的：
+3. 验证 Tailscale：
 
-- `.config/pi-courier/`
-- `.local/share/pi-courier/`（Matrix 存储、加密库、附件）
-- `.local/state/pi-courier/`（审计、队列快照、日志）
+```bash
+docker compose exec tailscale tailscale status
+docker compose exec tailscale tailscale serve status
+```
 
-## 首次启动与 seed 行为
+首次成功加入 tailnet 后，建议从 `.env` 移除 `TS_AUTHKEY` 并重新 `docker compose up -d`；
+sidecar 的 `TS_AUTH_ONCE=true` 会复用 `/var/lib/tailscale` 中已保存的身份。
 
-镜像中烘焙的 Pi 配置与四个扩展位于 `/opt/pi/seed/agent`（在 `/home/node` 之外，
-不会被 home bind mount 遮住）。entrypoint 启动时检查 `/home/node/.pi/agent`：
+> 说明：Headscale 0.29.x 不支持节点 HTTPS 证书，但 **raw TCP serve 可用且不需要证书**；
+> 这里用的正是 `tailscale serve --tcp=2222 tcp://127.0.0.1:22`，不依赖 HTTPS/TLS 终止。
+> 你的 Headscale 需要启用 MagicDNS（当前 base domain 为 `ts.huangyunsong.com`），
+> 客户端需能解析 `<TS_HOSTNAME>.ts.huangyunsong.com`。
 
-- `settings.json` 不存在 → 从 seed 复制
-- `npm/` 不存在 → 从 seed 复制（约 79MB）
-- 已存在的文件不会被覆盖；之后以宿主机上的 `/srv/pi/home` 为准
-- entrypoint 不会触碰 `.config`、`.local`、`.hindsight` 等其他目录
+## 连接并打开 Herdr
 
-如果挂载目录对 UID 1000 不可写，entrypoint 会打印权限提示并以非零状态退出。
+客户端 `~/.ssh/config`：
+
+```sshconfig
+Host pi-herdr
+  HostName pi-herdr.ts.huangyunsong.com
+  Port 2222
+  User node
+  IdentityFile ~/.ssh/id_ed25519
+```
+
+测试：
+
+```bash
+ssh pi-herdr
+```
+
+交互式 SSH 登录会自动进入 Herdr TUI（`/etc/bash.bashrc` 中为 `node` 用户设置）。
+也可以直接使用 Herdr 远程机器：
+
+```bash
+herdr machine add pi-herdr --label pi-herdr
+herdr --remote pi-herdr
+```
+
+Herdr server 会在第一次连接时自动启动；断开会话后它和 pane 继续运行。在 Herdr pane 中
+运行 `pi` 即可：
+
+```bash
+pi
+```
+
+首次使用在 `pi` 里执行 `/login` 配置模型 provider；凭据和会话都保存在
+`/srv/pi/home/.pi/agent`。如需传入环境变量，可给 compose 的 `pi` 服务加 `environment:`
+或 `env_file:`。
+
+如需一个非交互的 pi 命令（以 `node` 用户运行）：
+
+```bash
+docker exec -u node -it <pi-container> pi
+```
+
+supervisord 当前管理 `sshd`；状态查看：
+
+```bash
+docker exec <pi-container> supervisorctl -c /etc/supervisord.conf status
+```
+
+## Herdr 状态与容器重启
+
+- Herdr 配置/状态：`/home/node/.config/herdr`、`/home/node/.local/state/herdr`（随 home 持久化）
+- entrypoint 每次启动会清理 `/home/node/.config/herdr/*.sock` 残留 socket
+- entrypoint 会运行 `herdr integration install pi`，把 Pi 的 agent 状态上报/resume 扩展写入
+  `/home/node/.pi/agent/extensions/herdr-agent-state.ts`
+- 容器重启会终止正在运行的进程；Pi/Herdr 的文件状态保留在 `/srv/pi/home`
 
 ## 更新
 
-镜像本身由 CI 管理：push 到 `main`、手动 `workflow_dispatch`，以及每周一次的定时
-重建（以跟上 latest 的 pi、pi-courier 和扩展版本）。
+镜像由 CI 管理：push 到 `main`（Dockerfile/entrypoint/sshd_config/supervisord.conf/
+workflow 变更时）、手动 `workflow_dispatch`，以及每周定时重建。
 
-已有 home 中的 Pi 扩展可以这样更新：
+已有 home 中的 Pi 扩展更新：
 
 ```bash
 docker run --rm \
@@ -102,11 +162,21 @@ docker run --rm \
   ghcr.io/mrleecha/pi-docker:latest pi update --extensions
 ```
 
-宿主机 home 挂载是权威配置源，重建镜像不会覆盖它。
+## 安全注意
+
+- 通过 tailnet 暴露的只有端口 `2222` → 容器 `sshd:22`；建议在 Headscale ACL 中限制只有
+  管理设备可访问
+- sshd 只允许 `node` 用户公钥认证，禁用密码和 root 登录
+- Tailscale 认证/state 保存在 sidecar 的独立卷里，pi agent（`node` 用户）无法读写
+- userspace Tailscale 不提供透明 tailnet 路由：pi 进程出站仍走 Docker 默认 bridge；
+  如需访问 tailnet-only 服务，可给 pi 配置 SOCKS5/HTTP 代理
+  （sidecar 增加 `TS_SOCKS5_SERVER=127.0.0.1:1055` 并在 pi 中设置代理环境变量），
+  或改用 TUN sidecar
+- `/srv/pi/home` 中的 SSH 私钥/凭据、Pi auth、Herdr state 都按敏感数据保护
 
 ## 本地构建（可选）
 
-通常不需要（CI 已生成多架构镜像）。如需：
+通常不需要（CI 已生成多架构镜像）。如需在非 rpi 的开发机上调试：
 
 ```bash
 docker build -t hyscom/pi .
@@ -115,5 +185,8 @@ docker build -t hyscom/pi .
 ## 仓库文件
 
 - `Dockerfile`：镜像定义
-- `docker-entrypoint.sh`：首次启动 seed 逻辑
+- `docker-entrypoint.sh`：home seed、SSH key、Herdr Pi integration、权限降级
+- `sshd_config`：OpenSSH 配置（仅公钥、`node` 用户）
+- `supervisord.conf`：PID 1 监管 sshd
+- `compose.yaml` + `tailscale-serve/serve.json`：Tailscale userspace sidecar 与 Pi 容器
 - `.github/workflows/build.yml`：多架构构建并推送 GHCR

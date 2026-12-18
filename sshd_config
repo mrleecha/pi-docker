@@ -1,0 +1,21 @@
+Port 22
+
+HostKey /home/node/.ssh/ssh_host_ed25519_key
+
+PermitRootLogin no
+PasswordAuthentication no
+PermitEmptyPasswords no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+AuthorizedKeysFile .ssh/authorized_keys
+AllowUsers node
+
+UsePAM no
+X11Forwarding no
+PrintMotd no
+StrictModes yes
+Subsystem sftp internal-sftp
+
+AcceptEnv LANG LC_*
+SetEnv PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

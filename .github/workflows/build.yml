@@ -7,6 +7,8 @@ on:
     paths:
       - Dockerfile
       - docker-entrypoint.sh
+      - sshd_config
+      - supervisord.conf
       - .github/workflows/build.yml
   workflow_dispatch:
   schedule:
@@ -63,6 +65,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             PI_VERSION=latest
-            PI_COURIER_VERSION=latest
+            HERDR_VERSION=latest
           cache-from: type=gha,scope=pi-docker
           cache-to: type=gha,mode=max,scope=pi-docker
