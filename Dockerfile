@@ -19,6 +19,7 @@ FROM node:26-trixie-slim
 
 ARG PI_VERSION=latest
 ARG HERDR_VERSION=latest
+ARG TARGETARCH
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8
