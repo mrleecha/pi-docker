@@ -1,6 +1,7 @@
 Port 2222
 
 HostKey /home/node/.ssh/ssh_host_ed25519_key
+PidFile none
 
 PermitRootLogin no
 PasswordAuthentication no
