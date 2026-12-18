@@ -4,8 +4,7 @@
 [pi-courier](https://github.com/Hi-Barry/pi-courier) 以及 pi-web-access、pi-hindsight、
 pi-open-tui、pi-rename 四个 Pi 扩展。
 
-镜像由 **GitHub Actions** 构建并发布到 GitHub Container Registry（GHCR），同时支持
-`linux/amd64` 与 `linux/arm64`，不需要在本地（尤其 rpi4b）消耗算力构建。
+Published to GHCR: ghcr.io/mrleecha/pi-docker
 
 ## 镜像
 
@@ -29,7 +28,7 @@ docker pull ghcr.io/mrleecha/pi-docker:latest
 
 ## 准备持久化 home
 
-建议整个容器 home 使用宿主机上的专用目录：
+建议整个容器 home 使用宿主机上的专用目录（以 /srv/pi/home 为例）：
 
 ```bash
 sudo install -d -o 1000 -g 1000 -m 0750 /srv/pi/home
@@ -107,7 +106,7 @@ docker run --rm \
 
 ## 本地构建（可选）
 
-通常不需要（CI 已生成多架构镜像）。如需在非 rpi 的开发机上调试：
+通常不需要（CI 已生成多架构镜像）。如需：
 
 ```bash
 docker build -t hyscom/pi .
