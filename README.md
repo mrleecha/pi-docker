@@ -32,7 +32,7 @@ pi-courier 不包含在此镜像中；Matrix/Element 桥接请使用
 ```text
 Tailscale sidecar (userspace, network_mode: bridge)
   ├─ 加入 Tailscale/Headscale tailnet
-  └─ tailscale serve --tcp=2222 → tcp://127.0.0.1:2222
+  └─ tailscale serve --bg --tcp=2222 127.0.0.1:2222
           │  (pi 容器共享 sidecar 的 network namespace)
           ▼
 pi 容器 (所有进程均为 node, /srv/pi/home → /home/node)
