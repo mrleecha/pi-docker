@@ -9,6 +9,7 @@ on:
       - docker-entrypoint.sh
       - sshd_config
       - supervisord.conf
+      - fonts.conf
       - .github/workflows/build.yml
   workflow_dispatch:
   schedule:

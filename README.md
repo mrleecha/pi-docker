@@ -16,8 +16,11 @@ Tailscale 以 **userspace sidecar** 方式接入 tailnet，不需要 TUN 设备�
 - **supervisord**：以 `node` 运行（PID 1），管理 sshd；Herdr server 按需启动
 - **GitHub CLI** `gh`
 - Pi 扩展：`pi-web-access`、`pi-hindsight`、`pi-open-tui`、`pi-rename`
-- 工具：`wget`、`ffmpeg`、`yt-dlp`、`gettext`、`gh`、`git`、`jq`、`ripgrep`、
+- 工具：`wget`、`ffmpeg`、`gettext`、`gh`、`git`、`jq`、`ripgrep`、
   `curl`、`python3`、`procps`
+- 系统字体（`/usr/share/fonts/truetype`）：**Helix Mono**（monospace 首选）、
+  **Maple Mono NF CN**（次选/CJK fallback），fontconfig 优先级已写入
+  `/etc/fonts/conf.d/99-pi-fonts.conf`
 - **整个容器运行时不使用 root**：所有进程都以 `node`（UID/GID 1000）运行；
   镜像内不安装 `sudo`
 
@@ -106,7 +109,8 @@ docker compose exec tailscale tailscale serve status
 sidecar 的 `TS_AUTH_ONCE=true` 会复用 `/var/lib/tailscale` 中已保存的身份。
 
 > 说明：较旧的 Headscale 版本不支持节点 HTTPS 证书，但 **raw TCP serve 可用且不需要证书**；
-> 这里用的是 `tailscale serve --tcp=2222 tcp://127.0.0.1:2222`，不依赖 HTTPS/TLS 终止。
+> sidecar 的 entrypoint 会写死执行 `tailscale serve --bg --tcp=2222 127.0.0.1:2222`，
+> 将 tailnet 的 2222 端口转发到共享网络命名空间里的 sshd 2222 端口，不依赖 HTTPS/TLS 终止。
 > 你的控制面需要启用 MagicDNS（例如 base domain 为 `tailnet.example.com`），
 > 客户端需能解析 `<TS_HOSTNAME>.tailnet.example.com`。
 
@@ -128,7 +132,8 @@ Host pi-herdr
 ssh pi-herdr
 ```
 
-交互式 SSH 登录会自动进入 Herdr TUI（`/etc/bash.bashrc` 中为 `node` 用户设置）。
+交互式 SSH 登录默认进入 `/workspace`，并自动进入 Herdr TUI（`/etc/bash.bashrc` 中为
+`node` 用户设置）。
 也可以直接使用 Herdr 远程机器：
 
 ```bash
@@ -172,7 +177,7 @@ GitHub CLI 已预装，进入容器后可执行 `gh auth login`，凭据保存�
 ## 更新
 
 镜像由 CI 管理：push 到 `main`（Dockerfile/entrypoint/sshd_config/supervisord.conf/
-workflow 变更时）、手动 `workflow_dispatch`，以及每周定时重建。
+fonts.conf/workflow 变更时）、手动 `workflow_dispatch`，以及每周定时重建。
 
 已有 home 中的 Pi 扩展更新：
 
@@ -207,10 +212,11 @@ docker build -t pi-docker .
 
 ## 仓库文件
 
-- `Dockerfile`：镜像定义
+- `Dockerfile`：镜像定义（含系统字体安装）
+- `fonts.conf`：fontconfig monospace 偏好（Helix Mono → Maple Mono NF CN）
 - `docker-entrypoint.sh`：home seed、SSH key、Herdr Pi integration
 - `sshd_config`：OpenSSH 配置（非 root、2222 端口、仅公钥、`node` 用户）
 - `supervisord.conf`：PID 1 监管 sshd（node 用户）
-- `compose.yaml` + `tailscale-serve/serve.json`：Tailscale userspace sidecar 与 Pi 容器
+- `compose.yaml` + `tailscale-entrypoint.sh`：Tailscale userspace sidecar 与 Pi 容器
 - `.env.example`：环境变量样例（示例域名请替换）
 - `.github/workflows/build.yml`：多架构构建并推送 GHCR

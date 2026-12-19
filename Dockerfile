@@ -31,6 +31,7 @@ RUN apt-get update \
        ca-certificates \
        curl \
        ffmpeg \
+       fontconfig \
        gettext \
        gh \
        git \
@@ -40,9 +41,9 @@ RUN apt-get update \
        python3 \
        ripgrep \
        supervisor \
+       unzip \
        util-linux \
        wget \
-       yt-dlp \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /etc/ssh/ssh_host_*
 
@@ -74,6 +75,24 @@ RUN set -eu; \
     test "$(/usr/local/bin/herdr --version | awk '{print $NF}')" = "${herdr_ver}"; \
     rm -f /tmp/herdr /tmp/herdr.json
 
+# System fonts: Helix Mono (preferred monospace) and Maple Mono NF CN (fallback).
+RUN set -eu; \
+    curl -fsSL "https://github.com/HelixDB/helix-mono/releases/download/v1.0/HelixMono-1.0.zip" -o /tmp/helix-mono.zip; \
+    echo "f163b110b1d9fd87fcf5fed69fd20491b8b46170bffd93d4e1db0df5548fdb80  /tmp/helix-mono.zip" | sha256sum -c -; \
+    curl -fsSL "https://github.com/subframe7536/maple-font/releases/download/v7.9/MapleMono-NF-CN.zip" -o /tmp/maple-mono.zip; \
+    echo "af913b6322905348b3f50e4397fedc35b3a880db5effcce7969003051dcd3e94  /tmp/maple-mono.zip" | sha256sum -c -; \
+    rm -rf /tmp/helix-mono /tmp/maple-mono; \
+    mkdir -p /tmp/helix-mono /tmp/maple-mono; \
+    unzip -q /tmp/helix-mono.zip -d /tmp/helix-mono; \
+    unzip -q /tmp/maple-mono.zip -d /tmp/maple-mono; \
+    install -d /usr/share/fonts/truetype/helix-mono /usr/share/fonts/truetype/maple-mono-nf-cn; \
+    install -m 0644 /tmp/helix-mono/HelixMono/ttf/*.ttf /usr/share/fonts/truetype/helix-mono/; \
+    install -m 0644 /tmp/maple-mono/*.ttf /usr/share/fonts/truetype/maple-mono-nf-cn/; \
+    install -m 0644 /tmp/helix-mono/HelixMono/OFL.txt /usr/share/doc/fonts-helix-mono-OFL.txt; \
+    install -m 0644 /tmp/maple-mono/LICENSE.txt /usr/share/doc/fonts-maple-mono-nf-cn-LICENSE.txt; \
+    fc-cache -f >/dev/null; \
+    rm -rf /tmp/helix-mono /tmp/maple-mono /tmp/helix-mono.zip /tmp/maple-mono.zip
+
 # Build-time seed agent dir lives outside /home/node so it is not hidden by the
 # bind mount. It is owned by node, and copied into ~/.pi/agent on first start.
 ENV HOME=/home/node
@@ -98,20 +117,28 @@ ENV PI_CODING_AGENT_DIR=/home/node/.pi/agent
 
 USER root
 
-# Auto-attach Herdr for interactive SSH logins as node. Herdr panes set
-# HERDR_ENV=1, and non-interactive SSH commands do not trigger this.
+# Default interactive SSH login to /workspace, then auto-attach Herdr.
+# Herdr panes set HERDR_ENV=1; non-interactive SSH commands do not trigger this.
 RUN cat >> /etc/bash.bashrc <<'EOF'
 
-# Open Herdr for interactive shell sessions of the node user.
-if [ "$(id -un 2>/dev/null)" = "node" ] && [ -t 0 ] && [ -t 1 ] \
-   && [ "${HERDR_ENV:-}" != "1" ] && command -v herdr >/dev/null 2>&1; then
-  herdr
+# Start interactive node shell sessions in /workspace and open Herdr.
+if [ "$(id -un 2>/dev/null)" = "node" ]; then
+  case $- in
+    *i*)
+      [ -d /workspace ] && cd /workspace
+      if [ -t 0 ] && [ -t 1 ] && [ "${HERDR_ENV:-}" != "1" ] \
+         && command -v herdr >/dev/null 2>&1; then
+        herdr
+      fi
+      ;;
+  esac
 fi
 EOF
 
 COPY --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0644 supervisord.conf /etc/supervisord.conf
+COPY --chmod=0644 fonts.conf /etc/fonts/conf.d/99-pi-fonts.conf
 
 # Everything runs as the unprivileged node user (UID/GID 1000); the image
 # contains no root process at runtime. The default command starts supervisor.
