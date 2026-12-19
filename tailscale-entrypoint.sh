@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Run the official containerboot in the background, then apply the fixed
-# serve mapping once tailscale is running:
-#   tailnet port 2222 -> 127.0.0.1:2222 (sshd in the shared network namespace)
+# Run official containerboot in the background (userspace mode, rootless) and
+# apply the fixed serve mapping once tailscale is running:
+#   tailnet port 2222 -> 127.0.0.1:2222 (sshd in this container)
 /usr/local/bin/containerboot &
 boot_pid=$!
 

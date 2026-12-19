@@ -3,18 +3,19 @@
 # pi-docker (published as ghcr.io/mrleecha/pi-docker)
 #
 # Base: Node.js 26 on Debian 13 (trixie) slim.
-# Runtime: Pi, Herdr TUI, OpenSSH, supervisor, and Pi extensions.
-# Tailscale runs as a separate userspace sidecar (see compose.yaml).
+# Runtime: Pi, Herdr TUI, OpenSSH, Tailscale (userspace), supervisor, Pi extensions.
+# Everything in this image runs as the unprivileged node user (UID 1000).
 #
 # CI builds multi-arch (linux/amd64 + linux/arm64) images on GitHub Actions and
 # publishes them to GHCR:
 #   ghcr.io/mrleecha/pi-docker:latest
 #
-# Prepare the persistent home on the host once (UID/GID 1000 matches "node"):
-#   sudo install -d -o 1000 -g 1000 -m 0750 /srv/pi/home
+# Prepare the persistent directories on the host once (UID/GID 1000 matches "node"):
+#   sudo install -d -o 1000 -g 1000 -m 0750 /srv/pi/home /srv/pi/tailscale
 #
-# Then use compose.yaml with the Tailscale userspace sidecar.
+# Then use compose.yaml (bind-mounted home + Tailscale state).
 
+FROM tailscale/tailscale:v1.106.6 AS tailscale
 FROM node:26-trixie-slim
 
 ARG PI_VERSION=latest
@@ -43,9 +44,15 @@ RUN apt-get update \
        supervisor \
        unzip \
        util-linux \
+       vim \
        wget \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /etc/ssh/ssh_host_*
+
+# Tailscale static binaries (userspace mode inside the container).
+COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/tailscale
+COPY --from=tailscale /usr/local/bin/tailscaled /usr/local/bin/tailscaled
+COPY --from=tailscale /usr/local/bin/containerboot /usr/local/bin/containerboot
 
 # Pi itself: no install scripts (matches the official Pi Dockerfile).
 RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" \
@@ -96,8 +103,8 @@ RUN set -eu; \
 # Build-time seed agent dir lives outside /home/node so it is not hidden by the
 # bind mount. It is owned by node, and copied into ~/.pi/agent on first start.
 ENV HOME=/home/node
-RUN mkdir -p /workspace /opt/pi/seed \
-    && chown node:node /workspace /opt/pi/seed
+RUN mkdir -p /workspace /opt/pi/seed /var/lib/tailscale /var/run/tailscale \
+    && chown node:node /workspace /opt/pi/seed /var/lib/tailscale /var/run/tailscale
 USER node
 
 ENV PI_CODING_AGENT_DIR=/opt/pi/seed/agent
@@ -117,9 +124,18 @@ ENV PI_CODING_AGENT_DIR=/home/node/.pi/agent
 
 USER root
 
-# Default interactive SSH login to /workspace, then auto-attach Herdr.
+# Shell conveniences: colored ls, ~/.local/bin on PATH, /workspace login cwd, Herdr.
 # Herdr panes set HERDR_ENV=1; non-interactive SSH commands do not trigger this.
 RUN cat >> /etc/bash.bashrc <<'EOF'
+
+alias ls='ls --color=auto'
+
+if [ -d "$HOME/.local/bin" ]; then
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) PATH="$HOME/.local/bin:$PATH"; export PATH ;;
+  esac
+fi
 
 # Start interactive node shell sessions in /workspace and open Herdr.
 if [ "$(id -un 2>/dev/null)" = "node" ]; then
@@ -136,9 +152,11 @@ fi
 EOF
 
 COPY --chmod=0755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --chmod=0755 tailscale-entrypoint.sh /usr/local/bin/tailscale-entrypoint.sh
 COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0644 supervisord.conf /etc/supervisord.conf
 COPY --chmod=0644 fonts.conf /etc/fonts/conf.d/99-pi-fonts.conf
+COPY --chmod=0644 vimrc.local /etc/vim/vimrc.local
 
 # Everything runs as the unprivileged node user (UID/GID 1000); the image
 # contains no root process at runtime. The default command starts supervisor.

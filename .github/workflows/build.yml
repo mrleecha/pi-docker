@@ -7,13 +7,15 @@ on:
     paths:
       - Dockerfile
       - docker-entrypoint.sh
+      - tailscale-entrypoint.sh
       - sshd_config
       - supervisord.conf
       - fonts.conf
+      - vimrc.local
       - .github/workflows/build.yml
   workflow_dispatch:
   schedule:
-    # Weekly rebuild so "latest" tracks the latest pi / pi-courier / extensions.
+    # Weekly rebuild so "latest" tracks the latest pi / Herdr / extensions.
     - cron: "17 3 * * 1"
 
 concurrency:

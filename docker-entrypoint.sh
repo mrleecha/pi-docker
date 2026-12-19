@@ -7,6 +7,7 @@ seed_dir=/opt/pi/seed/agent
 ssh_dir=/home/node/.ssh
 host_key="$ssh_dir/ssh_host_ed25519_key"
 auth_keys="$ssh_dir/authorized_keys"
+tailscale_state=/var/lib/tailscale
 
 # Everything runs as node (UID 1000); the home mount must be writable by node.
 if [ ! -d "$home" ]; then
@@ -18,6 +19,14 @@ if ! test -w "$home"; then
   exit 1
 fi
 chmod go-w "$home" 2>/dev/null || true
+
+# Tailscale state dir is bind-mounted from the host; it must be writable by node.
+if [ ! -d "$tailscale_state" ] || ! test -w "$tailscale_state"; then
+  echo "pi-entrypoint: $tailscale_state is not writable by $(id -un) (UID $(id -u)); chown the host bind mount to 1000:1000" >&2
+  exit 1
+fi
+mkdir -p /var/run/tailscale 2>/dev/null || true
+rm -f /var/run/tailscale/tailscaled.sock /tmp/tailscaled.sock 2>/dev/null || true
 
 # Seed the Pi agent dir on first start; never overwrite existing files.
 install -d -m 0755 "$agent_dir"

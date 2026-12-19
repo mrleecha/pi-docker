@@ -1,33 +1,16 @@
 services:
-  tailscale:
-    image: tailscale/tailscale:v1.106.6
-    restart: unless-stopped
-    network_mode: bridge
-    entrypoint: ["/bin/sh", "/usr/local/bin/tailscale-entrypoint.sh"]
-    environment:
-      TS_USERSPACE: "true"
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_AUTHKEY: ${TS_AUTHKEY:-}
-      TS_AUTH_ONCE: "true"
-      TS_HOSTNAME: ${TS_HOSTNAME:-pi-herdr}
-      TS_EXTRA_ARGS: "--login-server=${TS_LOGIN_SERVER:-https://headscale.example.com}"
-    volumes:
-      - tailscale-state:/var/lib/tailscale
-      - ./tailscale-entrypoint.sh:/usr/local/bin/tailscale-entrypoint.sh:ro
-
   pi:
     image: ghcr.io/mrleecha/pi-docker:latest
     restart: unless-stopped
-    network_mode: service:tailscale
-    depends_on:
-      - tailscale
+    network_mode: bridge
     init: true
     environment:
       SSH_AUTHORIZED_KEYS: ${SSH_AUTHORIZED_KEYS:-}
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-pi-herdr}
+      TS_EXTRA_ARGS: "--login-server=${TS_LOGIN_SERVER:-https://headscale.example.com}"
     volumes:
       - ${PI_HOME:-/srv/pi/home}:/home/node
+      - ${PI_TAILSCALE_STATE:-/srv/pi/tailscale}:/var/lib/tailscale
       # Optional workspace mount:
       # - ${PI_WORKSPACE:-/srv/pi/work}:/workspace
-
-volumes:
-  tailscale-state:
